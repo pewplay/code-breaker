@@ -1,0 +1,64 @@
+{
+  "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
+  "title": "Code Breaker",
+  "description": "Deduce the hidden colour code in ten guesses using black and white feedback pegs. A classic logic game, free to play in your browser.",
+  "about": "Code Breaker is the classic game of deduction played with coloured pegs on a wooden board. The computer hides a secret code of four or five colours behind a little cover, and you have ten guesses to work it out.\n\nAfter each guess, small feedback pegs tell you how close you are. A black peg means one of your pegs is the right colour in the right place. A white peg means one of your pegs is the right colour but in the wrong place. The feedback never says which pegs it refers to, and that is where the logic comes in: compare guesses, rule colours out, and narrow the code down step by step.\n\nEasy uses four pegs and six colours with no repeats, which is perfect for learning. Classic allows a colour to appear more than once, and Hard raises the code to five pegs and eight colours. With good reasoning, most codes can be cracked in five or six guesses.",
+  "howToPlay": "Tap colours to fill the four or five holes of the current row, then press Check. Black pegs show right colours in the right place, white pegs show right colours in the wrong place. Tap a peg in the current row to remove it. Find the code within ten guesses to win.",
+  "controls": [
+    {
+      "input": "Tap a colour / 1 – 8",
+      "action": "Place a peg"
+    },
+    {
+      "input": "Tap a peg / Backspace",
+      "action": "Remove a peg"
+    },
+    {
+      "input": "Enter",
+      "action": "Check the guess"
+    },
+    {
+      "input": "Esc / P",
+      "action": "Pause"
+    }
+  ],
+  "tips": [
+    "Start with guesses that use many different colours to find which ones are in the code.",
+    "Zero feedback pegs is great news: none of those colours appear.",
+    "Change one peg at a time when you are close, to see exactly what moves.",
+    "Remember that repeated colours are possible in Classic and Hard."
+  ],
+  "faq": [
+    {
+      "question": "Is Code Breaker free to play?",
+      "answer": "Yes. Code Breaker is free and runs in your browser with no download or account."
+    },
+    {
+      "question": "Do the feedback pegs match the position of my pegs?",
+      "answer": "No. They are always listed black first, then white, and do not tell you which of your pegs they refer to."
+    },
+    {
+      "question": "Can the code contain the same colour twice?",
+      "answer": "In Classic and Hard, yes. In Easy every colour in the code is different."
+    }
+  ],
+  "category": "Puzzle",
+  "tags": [
+    "code breaker",
+    "mastermind style",
+    "logic",
+    "deduction",
+    "pegs"
+  ],
+  "author": "PewPlay",
+  "playMode": "SinglePlayer",
+  "orientation": "any",
+  "cover": "cover.jpg",
+  "screenshots": [
+    "screenshots/1.jpg",
+    "screenshots/2.jpg",
+    "screenshots/3.jpg"
+  ],
+  "added": "2026-12-01",
+  "draft": false
+}

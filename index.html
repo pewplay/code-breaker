@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Code Breaker</title>
+  <link rel="stylesheet" href="style.css">
+  <style>:root { --bg: #2a1c12; --accent: #ffcc33; }</style>
+</head>
+<body>
+  <main id="game-container">
+    <canvas id="game" aria-label="Code Breaker game area"></canvas>
+
+    <div class="topbar">
+      <button id="pause-btn" class="icon-btn" type="button" aria-label="Pause"></button>
+      <button id="mute-btn" class="icon-btn" type="button" aria-label="Mute"></button>
+    </div>
+
+    <!-- Menu / pausa / fine partita -->
+    <div id="overlay" class="overlay">
+      <div class="overlay-content">
+        <h1 id="overlay-title"></h1>
+        <p id="overlay-text"></p>
+        <div id="overlay-choices"></div>
+        <div id="overlay-buttons"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Percorsi SEMPRE relativi: il gioco viene pubblicato in /<nome-repo>/play/ -->
+  <script>window.PP_INFO = {"howToPlay": "Tap colours to fill the four or five holes of the current row, then press Check. Black pegs show right colours in the right place, white pegs show right colours in the wrong place. Tap a peg in the current row to remove it. Find the code within ten guesses to win.", "controls": [{"input": "Tap a colour / 1 – 8", "action": "Place a peg"}, {"input": "Tap a peg / Backspace", "action": "Remove a peg"}, {"input": "Enter", "action": "Check the guess"}, {"input": "Esc / P", "action": "Pause"}], "tips": ["Start with guesses that use many different colours to find which ones are in the code.", "Zero feedback pegs is great news: none of those colours appear.", "Change one peg at a time when you are close, to see exactly what moves.", "Remember that repeated colours are possible in Classic and Hard."]};</script>
+  <script src="kit.js"></script>
+  <script src="art.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
