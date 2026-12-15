@@ -369,12 +369,13 @@
   function hostReceive(msg) {
     if (!room || !room.isHost || !S) return;
     if (msg.k === 'code') {
+      msg.code = asArray(msg.code);
       if (S.phase === 'set' && !S.codeSet[1] && validCode(msg.code, L())) {
         S.codes[1] = msg.code.slice(); S.codeSet[1] = true;
         maybeStartOnlineGuess(); broadcast(); render();
       }
     } else if (msg.k === 'guess') {
-      if (S.phase === 'guess' && S.turn === 1 && msg.n === S.guesses[1].length) applyGuess(1, msg.g);
+      if (S.phase === 'guess' && S.turn === 1 && msg.n === S.guesses[1].length) applyGuess(1, asArray(msg.g));
     } else if (msg.k === 'resign') {
       if (!S.over) endGame(0, 'Your rival resigned.');
     } else if (msg.k === 'again') { againPeer = true; checkRematch(); }
@@ -383,8 +384,44 @@
     if (!room || room.isHost || !S) return;
     if (msg.k === 'again') { againPeer = true; checkRematch(); }
   }
+  /* Firebase RTDB (relay) drops null and empty arrays/objects and stores
+     arrays as numeric-keyed objects: guesses [[],[]] arrives with no
+     guesses field at all, [[guess],[]] as {0:[guess]}. Normalize
+     everything array-like on receipt, preserving player indexes
+     (the direct WebRTC path preserves JSON, the relay path does not). */
+  function asArray(v) {
+    var out = [];
+    if (Array.isArray(v)) return v.slice();
+    if (v && typeof v === 'object') {
+      Object.keys(v).forEach(function (k) {
+        if (/^\d+$/.test(k)) out[+k] = v[k];
+      });
+    }
+    return out;
+  }
+  function normalizeSnapshot(snap) {
+    var guesses = asArray(snap.guesses);
+    snap.guesses = [0, 1].map(function (p) {
+      return asArray(guesses[p]).map(function (x) {
+        return { g: asArray(x && x.g), black: x ? x.black | 0 : 0, white: x ? x.white | 0 : 0 };
+      });
+    });
+    var codeSet = asArray(snap.codeSet);
+    snap.codeSet = [!!codeSet[0], !!codeSet[1]];
+    if (snap.codes) {
+      var codes = asArray(snap.codes);
+      snap.codes = [codes[0] ? asArray(codes[0]) : null, codes[1] ? asArray(codes[1]) : null];
+    } else snap.codes = null;
+    snap.phase = snap.phase || 'set';
+    snap.turn = snap.turn | 0; snap.first = snap.first | 0; snap.lv = snap.lv | 0;
+    snap.over = !!snap.over;
+    snap.winner = snap.winner === undefined ? -1 : snap.winner;
+    snap.reason = snap.reason || '';
+    return snap;
+  }
   function applySnapshot(snap) {
     if (!snap || snap.seq <= appliedSeq) return;
+    snap = normalizeSnapshot(snap);
     if (room && room.isHost) { appliedSeq = snap.seq; return; }
     appliedSeq = snap.seq;
     var wasOver = S && S.over;
