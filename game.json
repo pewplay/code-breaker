@@ -1,9 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
   "title": "Code Breaker",
-  "description": "Deduce the hidden colour code in ten guesses using black and white feedback pegs. A classic logic game, free to play in your browser.",
-  "about": "Code Breaker is the classic game of deduction played with coloured pegs on a wooden board. The computer hides a secret code of four or five colours behind a little cover, and you have ten guesses to work it out.\n\nAfter each guess, small feedback pegs tell you how close you are. A black peg means one of your pegs is the right colour in the right place. A white peg means one of your pegs is the right colour but in the wrong place. The feedback never says which pegs it refers to, and that is where the logic comes in: compare guesses, rule colours out, and narrow the code down step by step.\n\nEasy uses four pegs and six colours with no repeats, which is perfect for learning. Classic allows a colour to appear more than once, and Hard raises the code to five pegs and eight colours. With good reasoning, most codes can be cracked in five or six guesses.",
-  "howToPlay": "Tap colours to fill the four or five holes of the current row, then press Check. Black pegs show right colours in the right place, white pegs show right colours in the wrong place. Tap a peg in the current row to remove it. Find the code within ten guesses to win.",
+  "description": "Hide a colour code for your rival and crack theirs in fewer guesses, or deduce the hidden code solo in ten guesses. Free in your browser.",
+  "about": "Code Breaker is the classic game of deduction played with coloured pegs on a wooden board. In a duel, each side hides a secret code for the other: you guess, then your rival guesses, and whoever cracks the code in fewer guesses wins. Cracking it first gives your rival one last guess to tie, so every attempt counts.\n\nAfter each guess, small feedback pegs tell you how close you are. A black peg means one of your pegs is the right colour in the right place. A white peg means one of your pegs is the right colour but in the wrong place. The feedback never says which pegs it refers to, and that is where the logic comes in.\n\nEvery colour also carries its own symbol — circle, triangle, diamond, square, star, cross, moon and heart — so the game never depends on colour alone. Easy uses four pegs and six colours with no repeats, Classic allows repeats, and Hard raises the code to five pegs and eight colours. Play a duel against the computer, two players on one device, online against a friend, or practise solo against a hidden code in ten guesses.",
+  "howToPlay": "In a duel, first hide your code, then take turns guessing: tap colours to fill the row and press Check. Black pegs show right colours in the right place, white pegs show right colours in the wrong place. Fewest guesses wins; if nobody cracks it in ten, the best feedback wins. In Solo practice, find the hidden code within ten guesses.",
   "controls": [
     {
       "input": "Tap a colour / 1 – 8",
@@ -15,7 +15,11 @@
     },
     {
       "input": "Enter",
-      "action": "Check the guess"
+      "action": "Lock your code / check the guess"
+    },
+    {
+      "input": "L",
+      "action": "Show or hide symbols"
     },
     {
       "input": "Esc / P",
@@ -26,12 +30,17 @@
     "Start with guesses that use many different colours to find which ones are in the code.",
     "Zero feedback pegs is great news: none of those colours appear.",
     "Change one peg at a time when you are close, to see exactly what moves.",
-    "Remember that repeated colours are possible in Classic and Hard."
+    "Hide a code with repeated colours in Classic and Hard — it is harder to read.",
+    "Watch your rival's board: their feedback tells you how close they are."
   ],
   "faq": [
     {
       "question": "Is Code Breaker free to play?",
       "answer": "Yes. Code Breaker is free and runs in your browser with no download or account."
+    },
+    {
+      "question": "How does the two-player duel work?",
+      "answer": "Each player hides a code for the other, then you take turns guessing. Whoever cracks the code in fewer guesses wins; cracking it first gives your rival one last guess to tie."
     },
     {
       "question": "Do the feedback pegs match the position of my pegs?",
@@ -40,6 +49,10 @@
     {
       "question": "Can the code contain the same colour twice?",
       "answer": "In Classic and Hard, yes. In Easy every colour in the code is different."
+    },
+    {
+      "question": "Can I play online with a friend?",
+      "answer": "Yes. Choose Online, share the room code, and each of you hides a code for the other."
     }
   ],
   "category": "Puzzle",
@@ -48,16 +61,18 @@
     "mastermind style",
     "logic",
     "deduction",
-    "pegs"
+    "pegs",
+    "multiplayer",
+    "two players"
   ],
   "author": "PewPlay",
-  "playMode": "SinglePlayer",
+  "playMode": "Both",
   "orientation": "any",
-  "cover": "cover.jpg",
+  "cover": "cover.png",
   "screenshots": [
-    "screenshots/1.jpg",
-    "screenshots/2.jpg",
-    "screenshots/3.jpg"
+    "screenshots/1.png",
+    "screenshots/2.png",
+    "screenshots/3.png"
   ],
   "added": "2026-12-01",
   "draft": false
