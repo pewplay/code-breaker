@@ -1,222 +1,786 @@
-// ================================================================
-//  CODE BREAKER — PewPlay
-//  @bg #2a1c12
-//  @accent #ffcc33
-//  @files art.js
-//  Indovina il codice segreto di colori in dieci tentativi.
-//  Pioli neri = colore e posto giusti, bianchi = colore giusto.
-// ================================================================
+'use strict';
+/* Code Breaker by PewPlay — original PewPlay game, revised shell.
+   Kept from the original: Easy/Classic/Hard codes (4 pegs 6 colours no
+   repeats / repeats allowed / 5 pegs 8 colours), ten guesses, black and
+   white feedback pegs, the wooden board and peg colours, and the saved
+   keys (code-breaker:lv/st-0/st-1/st-2/played/muted).
+   New (owner request 12/12, "per due"): a duel where each side hides a
+   code for the other and the fewest guesses wins — vs Computer (with a
+   solver that guesses your code), 2 players on one device with
+   pass-the-device code setting, and Online in the common lobby.
+   Equal attempts are guaranteed: cracking the code gives your rival
+   one last guess to tie. Every colour also carries a symbol
+   (circle/triangle/diamond/square/star/cross/moon/heart), so play
+   never depends on colour alone.
+   Turn-based online: the host validates codes and guesses and
+   broadcasts the state; codes are never sent to the guest before the
+   reveal. No realtime netcode (no pewplay-net.js, no lag rule)
+   because latency cannot change a guess. Rematch swaps who guesses
+   first. Every relay event carries k: type in its payload. */
 (function () {
-  'use strict';
-  const { clamp, sfx, store } = PP;
-  const A = PP.art;
-
-  const GAME_ID = 'code-breaker';
-  const LEVELS = [
-    { label: 'Easy', desc: '4 pegs, 6 colours, no repeats', len: 4, cols: 6, rep: false },
-    { label: 'Classic', desc: '4 pegs, 6 colours, repeats allowed', len: 4, cols: 6, rep: true },
-    { label: 'Hard', desc: '5 pegs, 8 colours, repeats allowed', len: 5, cols: 8, rep: true },
+  var GAME_ID = 'code-breaker';
+  var TRIES = 10;
+  var LEVELS = [
+    { label: 'Easy', len: 4, cols: 6, rep: false },
+    { label: 'Classic', len: 4, cols: 6, rep: true },
+    { label: 'Hard', len: 5, cols: 8, rep: true }
   ];
-  const TRIES = 10;
-  const PEG = ['#e8463c', '#2f7fe0', '#f2c43a', '#3cbf63', '#a65ee0', '#f08a2e', '#f4f1ea', '#1f2126'];
+  var PEG = ['#e8463c', '#2f7fe0', '#f2c43a', '#3cbf63', '#a65ee0', '#f08a2e', '#f4f1ea', '#1f2126'];
+  var SYM = ['●', '▲', '◆', '■', '★', '✚', '☾', '♥'];
+  var NAMES = ['Red', 'Blue', 'Yellow', 'Green', 'Violet', 'Orange', 'White', 'Black'];
+  var SYMNAMES = ['circle', 'triangle', 'diamond', 'square', 'star', 'cross', 'moon', 'heart'];
 
-  let lv = 1;
-  let secret, guesses, cur, over, won, revealT, time, flashRow;
-  let geo = {}, btns = {};
-
-  function start() {
-    const L = LEVELS[lv];
-    secret = [];
-    while (secret.length < L.len) { const c = Math.floor(Math.random() * L.cols); if (L.rep || !secret.includes(c)) secret.push(c); }
-    guesses = []; cur = new Array(L.len).fill(-1); over = false; won = false; revealT = 0; time = 0; flashRow = -1;
-    store.set('played', store.get('played', 0) + 1);
+  /*ENGINE-START*/
+  function scoreGuess(secret, g) {
+    var black = 0, white = 0, s = secret.slice(), gg = g.slice(), i, j;
+    for (i = 0; i < g.length; i++) if (gg[i] === s[i]) { black++; s[i] = gg[i] = -9; }
+    for (i = 0; i < g.length; i++) if (gg[i] >= 0) { j = s.indexOf(gg[i]); if (j >= 0) { white++; s[j] = -9; } }
+    return { black: black, white: white };
   }
-  function score(g) {
-    let black = 0, white = 0;
-    const s = secret.slice(), gg = g.slice();
-    for (let i = 0; i < g.length; i++) if (gg[i] === s[i]) { black++; s[i] = gg[i] = -9; }
-    for (let i = 0; i < g.length; i++) if (gg[i] >= 0) { const j = s.indexOf(gg[i]); if (j >= 0) { white++; s[j] = -9; } }
-    return { black, white };
+  function validCode(g, L) {
+    if (!g || g.length !== L.len) return false;
+    for (var i = 0; i < g.length; i++) if (!(g[i] >= 0 && g[i] < L.cols)) return false;
+    if (!L.rep && new Set(g).size !== g.length) return false;
+    return true;
   }
-  function submit() {
-    if (over || cur.includes(-1)) { sfx.tone(170, 0.06, 'square', 0.04); return; }
-    if (!LEVELS[lv].rep && new Set(cur).size < cur.length) { PP.floatText('No repeated colours in Easy', PP.W / 2, geo.py - 20, '#ffd0c0', 14); return; }
-    const r = score(cur);
-    guesses.push({ g: cur.slice(), ...r });
-    flashRow = guesses.length - 1;
-    cur = new Array(LEVELS[lv].len).fill(-1);
-    for (let k = 0; k < r.black + r.white; k++) setTimeout(() => sfx.tone(k < r.black ? 760 : 560, 0.05, 'triangle', 0.08), 120 + k * 110);
-    if (r.black === secret.length) return finish(true);
-    if (guesses.length >= TRIES) return finish(false);
-  }
-  function finish(ok) {
-    over = true; won = ok; revealT = 0.001;
-    const st = store.get(`st-${lv}`, { w: 0, g: 0, best: 0 });
-    st.g++;
-    let rec = false;
-    if (ok) { st.w++; rec = !st.best || guesses.length < st.best; if (rec) st.best = guesses.length; }
-    store.set(`st-${lv}`, st);
-    setTimeout(() => (ok ? sfx.win() : sfx.lose()), 500);
-    if (ok) PP.burst(PP.W / 2, geo.sy + geo.peg, PEG.slice(0, 6), 60, 420, 5, 1.4, 300);
-    PP.game.overDelay = 1600;
-    PP.result({ title: ok ? 'Code cracked!' : 'Out of guesses', score: ok ? guesses.length : '—', label: ok ? (guesses.length === 1 ? 'guess' : 'guesses') : 'the code is revealed on the board', record: rec && st.w > 1,
-      stats: [{ label: 'Best', value: st.best || '–' }, { label: 'Wins', value: `${st.w}/${st.g}` }] });
-  }
-
-  // ── GEOMETRIA ───────────────────────────────────
-  function layout() {
-    const W = PP.W, H = PP.H, top = 56, L = LEVELS[lv];
-    const side = W / H > 1.25;
-    const palH = side ? 0 : 130;
-    const rows = TRIES + 1;                         // tentativi + riga segreta
-    const peg = Math.floor(Math.min((H - top - palH - 30) / (rows * 1.32), (side ? W * 0.55 : W - 40) / ((L.len + 2.4) * 1.45), 44));
-    const bw = peg * (L.len * 1.45 + 3.2), bh = peg * rows * 1.32 + peg * 0.8;
-    const bx = side ? W / 2 - bw / 2 - peg * 3 : W / 2 - bw / 2, by = top + (H - top - palH - bh) / 2;
-    geo = { W, H, peg, bw, bh, bx, by, side, rowH: peg * 1.32, sy: by + peg * 0.5, py: side ? 0 : H - palH + 6 };
-  }
-  // riga 0 = segreto in alto; i tentativi dal basso verso l'alto
-  const rowY = k => geo.by + geo.bh - geo.peg * 0.5 - (k + 0.5) * geo.rowH;
-  const slotX = i => geo.bx + geo.peg * 1.3 + i * geo.peg * 1.45 + geo.peg * 0.5;
-
-  function hole(ctx, x, y, r) {
-    const g = ctx.createRadialGradient(x, y - r * 0.3, 0, x, y, r);
-    g.addColorStop(0, '#1d1008'); g.addColorStop(1, '#5a361a');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,220,170,.25)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y + 0.5, r, 0.2, Math.PI - 0.2); ctx.stroke();
-  }
-  function peg(ctx, x, y, r, c) {
-    A.shadow(ctx, x + r * 0.15, y + r * 0.35, r * 0.95, r * 0.6, 0.5);
-    A.ball(ctx, x, y, r, PEG[c], { light: c === 7 ? 0.35 : 0.5 });
-  }
-
-  function draw(ctx, W, H) {
-    layout();
-    A.fillTex(ctx, 'leather', { color: '#3a2416', seed: 5 }, 0, 0, W, H);
-    A.vignette(ctx, W, H, 0.6);
-    const L = LEVELS[lv], { bx, by, bw, bh, peg: p } = geo;
-    A.drop(ctx, 26, 12, 0.6, () => { ctx.fillStyle = '#8a5a33'; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 18); ctx.fill(); });
-    ctx.save(); ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 18); ctx.clip();
-    A.fillTex(ctx, 'wood', { color: '#a36a3a', dark: '#6b3d1a', rings: 18, seed: 91, warp: 0.6 }, bx, by, bw, bh);
-    const sh = ctx.createLinearGradient(bx, 0, bx + bw, 0); sh.addColorStop(0, 'rgba(0,0,0,.2)'); sh.addColorStop(0.5, 'rgba(255,230,200,.1)'); sh.addColorStop(1, 'rgba(0,0,0,.25)');
-    ctx.fillStyle = sh; ctx.fillRect(bx, by, bw, bh);
-    ctx.restore();
-    if (!secret) return;
-    // scomparto del codice segreto con coperchio
-    const sy = geo.sy + p * 0.5;
-    ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.roundRect(slotX(0) - p * 0.8, sy - p * 0.75, (L.len - 1) * p * 1.45 + p * 1.6, p * 1.5, 10); ctx.fill();
-    for (let i = 0; i < L.len; i++) { hole(ctx, slotX(i), sy, p * 0.42); }
-    const open = clamp(revealT * 2, 0, 1);
-    for (let i = 0; i < L.len; i++) if (open > 0) peg(ctx, slotX(i), sy, p * 0.48, secret[i]);
-    if (open < 1) {
-      const cw = (L.len - 1) * p * 1.45 + p * 1.7, cx = slotX(0) - p * 0.85;
-      ctx.save(); ctx.translate(cx + cw * open, 0);
-      A.panel(ctx, 0, sy - p * 0.8, cw, p * 1.6, 10, '#5b3a1f', { depth: 3 });
-      PP.text('?', cw / 2, sy, p * 0.9, 'rgba(255,220,160,.7)', 'center', 900);
-      ctx.restore();
+  function randomCode(L, rng) {
+    rng = rng || Math.random;
+    var code = [];
+    while (code.length < L.len) {
+      var c = Math.floor(rng() * L.cols);
+      if (L.rep || code.indexOf(c) < 0) code.push(c);
     }
-    // righe dei tentativi
-    for (let k = 0; k < TRIES; k++) {
-      const y = rowY(k), g = guesses[k], active = k === guesses.length && !over;
-      if (active) { ctx.fillStyle = 'rgba(255,214,102,.16)'; ctx.beginPath(); ctx.roundRect(bx + 6, y - geo.rowH / 2 + 2, bw - 12, geo.rowH - 4, 10); ctx.fill(); }
-      PP.text(`${k + 1}`, bx + p * 0.55, y, p * 0.38, 'rgba(255,230,190,.45)', 'center', 800);
-      for (let i = 0; i < L.len; i++) {
-        const x = slotX(i);
-        hole(ctx, x, y, p * 0.28);
-        const c = g ? g.g[i] : active ? cur[i] : -1;
-        if (c >= 0) peg(ctx, x, y, p * 0.45, c);
+    return code;
+  }
+  function allCodes(L) {
+    var out = [], cur = [];
+    (function rec() {
+      if (cur.length === L.len) { out.push(cur.slice()); return; }
+      for (var c = 0; c < L.cols; c++) {
+        if (!L.rep && cur.indexOf(c) >= 0) continue;
+        cur.push(c); rec(); cur.pop();
       }
-      // pioli di risposta
-      const fx = slotX(L.len - 1) + p * 1.15, n = L.len, colsN = Math.ceil(n / 2);
-      for (let j = 0; j < n; j++) {
-        const x = fx + (j % colsN) * p * 0.42, yy = y + (j < colsN ? -1 : 1) * p * 0.2;
-        hole(ctx, x, yy, p * 0.12);
-        if (g) {
-          const shown = k === flashRow ? Math.floor(flashT * 9) : n;
-          if (j < Math.min(shown, g.black + g.white)) { const col = j < g.black ? '#16161a' : '#f6f3ea'; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, yy, p * 0.15, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = j < g.black ? 'rgba(255,255,255,.3)' : 'rgba(0,0,0,.3)'; ctx.lineWidth = 1; ctx.stroke(); }
-        }
+    })();
+    return out;
+  }
+  function consistent(code, history) {
+    for (var i = 0; i < history.length; i++) {
+      var r = scoreGuess(code, history[i].g);
+      if (r.black !== history[i].black || r.white !== history[i].white) return false;
+    }
+    return true;
+  }
+  function sampleEven(arr, max) {
+    if (arr.length <= max) return arr;
+    var out = [], step = arr.length / max;
+    for (var i = 0; i < max; i++) out.push(arr[Math.floor(i * step)]);
+    return out;
+  }
+  /* Computer solver. Easy: a random code still consistent with the
+     feedback. Classic/Hard: the guess whose worst feedback bucket is
+     smallest (minimax), ties broken by the sum of squared buckets and
+     by preferring a guess that could itself be the code. Hard samples
+     the 32768 codes so a move stays fast. */
+  function solverGuess(lv, history, rng) {
+    rng = rng || Math.random;
+    var L = LEVELS[lv];
+    if (!history.length) return lv === 0 ? [0, 1, 2, 3] : lv === 1 ? [0, 0, 1, 1] : [0, 0, 1, 1, 2];
+    var cands = allCodes(L).filter(function (c) { return consistent(c, history); });
+    if (!cands.length) return randomCode(L, rng);
+    if (cands.length === 1 || lv === 0) return cands[Math.floor(rng() * cands.length)].slice();
+    var pool = lv === 1 ? allCodes(L) : sampleEven(cands, 500);
+    var evalSet = sampleEven(cands, 2500);
+    var candKeys = {};
+    cands.forEach(function (c) { candKeys[c.join(',')] = true; });
+    var best = null, bestWorst = 1e18, bestSq = 1e18, bestIn = false;
+    for (var p = 0; p < pool.length; p++) {
+      var buckets = {}, worst = 0, sq = 0;
+      for (var e = 0; e < evalSet.length; e++) {
+        var r = scoreGuess(evalSet[e], pool[p]);
+        var k = r.black * 16 + r.white;
+        buckets[k] = (buckets[k] || 0) + 1;
+        if (buckets[k] > worst) worst = buckets[k];
+        if (worst > bestWorst) break;
+      }
+      if (worst > bestWorst) continue;
+      for (var b in buckets) sq += buckets[b] * buckets[b];
+      var inCand = !!candKeys[pool[p].join(',')];
+      if (worst < bestWorst || sq < bestSq || (sq === bestSq && inCand && !bestIn)) {
+        best = pool[p]; bestWorst = worst; bestSq = sq; bestIn = inCand;
       }
     }
-    // tavolozza
-    btns.colors = [];
-    const n = L.cols, pr = geo.side ? p * 0.62 : Math.min(p * 0.75, (W - 40) / (n * 2.5 + 3));
-    const across = !geo.side;
-    for (let c = 0; c < n; c++) {
-      const x = across ? W / 2 - ((n - 1) * pr * 2.5) / 2 + c * pr * 2.5 : bx + bw + 40 + (c % 2) * pr * 2.5,
-        y = across ? geo.py + pr * 1.4 : by + p * 1.5 + Math.floor(c / 2) * pr * 2.5;
-      peg(ctx, x, y, pr, c);
-      btns.colors.push({ x: x - pr * 1.2, y: y - pr * 1.2, w: pr * 2.4, h: pr * 2.4, c });
+    return (best || cands[0]).slice();
+  }
+  /* Duel outcome once attempts are equal (or both used all ten):
+     cracked in fewer guesses wins; one cracked beats none; if neither
+     cracked, the best feedback (blacks, then whites) wins. 2 = draw. */
+  function duelWinner(guesses, len) {
+    function cracked(p) { return guesses[p].some(function (x) { return x.black === len; }); }
+    function best(p) {
+      var b = -1, w = -1;
+      guesses[p].forEach(function (x) { if (x.black > b || (x.black === b && x.white > w)) { b = x.black; w = x.white; } });
+      return [b, w];
     }
-    if (across) {
-      const yy = geo.py + pr * 2.8 + 8;
-      btns.check = A.button(ctx, W / 2 + 6, yy, 130, 44, 'Check', { primary: true, color: '#ffcc33', disabled: over || cur.includes(-1) });
-      btns.clear = A.button(ctx, W / 2 - 136, yy, 130, 44, 'Clear', { disabled: over || cur.every(v => v < 0) });
-    } else {
-      const chkX = bx + bw + 30, chkY = by + p * 1.5 + Math.ceil(n / 2) * pr * 2.5 + 10;
-      btns.check = A.button(ctx, chkX, chkY, Math.max(110, pr * 5), 44, 'Check', { primary: true, color: '#ffcc33', disabled: over || cur.includes(-1) });
-      btns.clear = A.button(ctx, chkX, chkY + 52, Math.max(110, pr * 5), 38, 'Clear', { disabled: over || cur.every(v => v < 0) });
-    }
-    PP.drawFx();
-    PP.text(`Guess ${Math.min(guesses.length + 1, TRIES)} of ${TRIES}`, 14, 24, 16, '#fff', 'left', 800);
-    PP.text(`${L.label} · ${L.len} pegs · ${L.cols} colours`, 14, 44, 11.5, 'rgba(255,255,255,.7)', 'left', 650);
-    A.grain(ctx, W, H, 0.04);
+    var c0 = cracked(0), c1 = cracked(1);
+    if (c0 && c1) return guesses[0].length === guesses[1].length ? 2 : (guesses[0].length < guesses[1].length ? 0 : 1);
+    if (c0) return 0;
+    if (c1) return 1;
+    var a = best(0), b = best(1);
+    if (a[0] !== b[0]) return a[0] > b[0] ? 0 : 1;
+    if (a[1] !== b[1]) return a[1] > b[1] ? 0 : 1;
+    return 2;
+  }
+  /*ENGINE-END*/
+
+  /* ---------- storage / sound ---------- */
+  function store(k, v) {
+    try {
+      if (v === undefined) { var s = localStorage.getItem(GAME_ID + ':' + k); return s === null ? null : JSON.parse(s); }
+      localStorage.setItem(GAME_ID + ':' + k, JSON.stringify(v));
+    } catch (e) { return null; }
+  }
+  var audio = null, muted = store('muted') === true;
+  function tone(f, d, type, vol, delay) {
+    if (muted) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      var t = audio.currentTime + (delay || 0);
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.type = type || 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(vol || 0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + d);
+      o.connect(g); g.connect(audio.destination);
+      o.start(t); o.stop(t + d + 0.02);
+    } catch (e) {}
+  }
+  function sClick() { tone(520, 0.05, 'triangle', 0.05); }
+  function sPeg(c) { tone(400 + c * 40, 0.05, 'triangle', 0.07); }
+  function sBad() { tone(170, 0.08, 'square', 0.04); }
+  function sFeed(black, white) {
+    for (var k = 0; k < black + white; k++) tone(k < black ? 760 : 560, 0.06, 'triangle', 0.08, 0.1 + k * 0.11);
+  }
+  function sWin() { [523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.16, 'triangle', 0.09, i * 0.12); }); }
+  function sLose() { [392, 330, 262].forEach(function (f, i) { tone(f, 0.2, 'triangle', 0.08, i * 0.15); }); }
+
+  /* ---------- state ---------- */
+  var lv = store('lv');
+  lv = (lv === 0 || lv === 1 || lv === 2) ? lv : 1;
+  var symbols = store('symbols') !== false;
+  var mode = 'cpu';            // solo | cpu | duo | online
+  var playing = false, paused = false, panelOpen = false, panelKind = '';
+  var timers = [];
+  var S = null;
+  var room = null, mySlot = 0, ownCode = null, stateSeq = 0, appliedSeq = 0, gameNo = 0;
+  var againMe = false, againPeer = false;
+  var lastPeerSeen = 0, lastPeerBeat = 0, beatTimer = 0, waitingShown = false, hiddenSince = 0;
+  var counted = false;
+
+  function after(sec, fn) { timers.push({ t: sec, fn: fn }); }
+  function L() { return LEVELS[lv]; }
+  function names() {
+    if (mode === 'duo') return ['Player 1', 'Player 2'];
+    if (mode === 'online') return mySlot === 0 ? ['You', 'Rival'] : ['Rival', 'You'];
+    return ['You', 'Computer'];
+  }
+  function newState(first) {
+    return {
+      phase: 'set', setTurn: 0, codes: [null, null], codeSet: [false, false],
+      guesses: [[], []], turn: first, first: first,
+      cur: new Array(L().len).fill(-1), over: false, winner: -1, reason: ''
+    };
+  }
+  function startSolo() {
+    S = newState(0);
+    S.codes[1] = randomCode(L()); S.codeSet[1] = true; S.phase = 'guess'; S.turn = 0;
+    counted = false;
+    store('played', (store('played') || 0) + 1);
+  }
+  function startDuel(first) {
+    S = newState(first);
+    counted = false;
+    store('played', (store('played') || 0) + 1);
+    if (mode === 'cpu') { S.codes[1] = randomCode(L()); S.codeSet[1] = true; }
   }
 
-  // ── INPUT ───────────────────────────────────────
+  /* ---------- core flow ---------- */
+  function canInput() {
+    if (!playing || !S || S.over || panelOpen || paused) return false;
+    if (S.phase === 'set') {
+      if (mode === 'online') return !ownCode;
+      return mode !== 'cpu' || S.setTurn === 0;
+    }
+    if (S.phase !== 'guess') return false;
+    if (mode === 'solo') return true;
+    if (mode === 'cpu') return S.turn === 0;
+    if (mode === 'duo') return true;
+    return S.turn === mySlot;
+  }
   function addColor(c) {
-    const i = cur.indexOf(-1);
-    if (i < 0) return;
-    cur[i] = c; sfx.tone(400 + c * 40, 0.04, 'triangle', 0.07);
+    if (!canInput() || c >= L().cols) return;
+    if (!L().rep && S.cur.indexOf(c) >= 0) { sBad(); setResult('No repeated colours in Easy.'); return; }
+    var i = S.cur.indexOf(-1);
+    if (i < 0) { sBad(); return; }
+    S.cur[i] = c; sPeg(c); render();
   }
-  function pointerDown(p) {
-    if (!secret || over) return;
-    if (A.hit(p, btns.check)) return submit();
-    if (A.hit(p, btns.clear)) { cur.fill(-1); return; }
-    const b = (btns.colors || []).find(q => A.hit(p, q));
-    if (b) return addColor(b.c);
-    // tocco su un buco della riga attiva: svuota quella posizione
-    const y = rowY(guesses.length);
-    for (let i = 0; i < cur.length; i++) if (Math.hypot(p.x - slotX(i), p.y - y) < geo.peg * 0.7) { cur[i] = -1; sfx.tone(300, 0.03, 'sine', 0.05); return; }
+  function removeSlot(i) {
+    if (!canInput() || S.cur[i] < 0) return;
+    S.cur[i] = -1; tone(300, 0.04, 'sine', 0.05); render();
   }
-  function keyDown(code) {
-    if (!secret || over) return;
-    if (/^Digit[1-8]$/.test(code)) { const c = +code.slice(5) - 1; if (c < LEVELS[lv].cols) addColor(c); }
-    else if (code === 'Backspace') { const i = cur.lastIndexOf ? (() => { for (let k = cur.length - 1; k >= 0; k--) if (cur[k] >= 0) return k; return -1; })() : -1; if (i >= 0) cur[i] = -1; }
-    else if (code === 'Enter' || code === 'Space') submit();
+  function pressCheck() {
+    if (!canInput()) return;
+    if (S.cur.indexOf(-1) >= 0) { sBad(); setResult('Fill every hole first.'); return; }
+    if (!validCode(S.cur, L())) { sBad(); setResult('No repeated colours in Easy.'); return; }
+    if (S.phase === 'set') lockCode();
+    else submitGuess();
   }
-  let flashT = 1;
-  function update(dt) {
-    if (!secret) return;
-    time += dt;
-    if (flashRow >= 0) { flashT = Math.min(1, flashT + dt); }
-    if (revealT) revealT += dt;
+  function lockCode() {
+    var code = S.cur.slice();
+    sClick();
+    if (mode === 'online') {
+      ownCode = code;
+      S.codes[mySlot] = code; S.codeSet[mySlot] = true;
+      S.cur = new Array(L().len).fill(-1);
+      if (room.isHost) { maybeStartOnlineGuess(); broadcast(); }
+      else sendToHost({ k: 'code', code: code });
+      render();
+      return;
+    }
+    S.codes[S.setTurn] = code; S.codeSet[S.setTurn] = true;
+    S.cur = new Array(L().len).fill(-1);
+    if (mode === 'cpu') {
+      S.phase = 'guess'; S.turn = S.first;
+      setResult(S.first === 0 ? 'Your code is locked. Guess the computer code!' : 'The computer guesses first.');
+      render(); maybeCpu();
+    } else if (S.setTurn === 0) {
+      S.setTurn = 1;
+      render();
+      showPanel('2 players', 'Pass to Player 2', 'Player 1 code is locked and hidden. Player 2, hide your code now — Player 1, look away!',
+        'I am Player 2', function () { hidePanel(); render(); }, 'Main menu', openMenu, 'pass');
+    } else {
+      S.phase = 'guess'; S.turn = S.first;
+      render();
+      showPanel('2 players', 'Pass to ' + names()[S.first], 'Both codes are locked. ' + names()[S.first] + ' guesses first.',
+        'Start guessing', function () { hidePanel(); render(); }, 'Main menu', openMenu, 'pass');
+    }
   }
-  const _submit = submit;
-  submit = function () { flashT = 0; _submit(); }; // eslint-disable-line no-func-assign
+  function submitGuess() {
+    var g = S.cur.slice();
+    if (mode === 'online' && !room.isHost) {
+      sendToHost({ k: 'guess', g: g, n: S.guesses[mySlot].length });
+      setResult('Guess sent…');
+      return;
+    }
+    applyGuess(mode === 'online' ? mySlot : S.turn, g);
+  }
+  function applyGuess(p, g) {
+    if (!S || S.phase !== 'guess' || S.over || p !== S.turn || !validCode(g, L())) return false;
+    if (S.guesses[p].length >= TRIES) return false;
+    var r = scoreGuess(S.codes[1 - p], g);
+    S.guesses[p].push({ g: g.slice(), black: r.black, white: r.white });
+    S.cur = new Array(L().len).fill(-1);
+    sFeed(r.black, r.white);
+    var cracked = r.black === L().len;
+    if (mode === 'solo') {
+      if (cracked) return endGame(0, 'Code cracked in ' + S.guesses[0].length + (S.guesses[0].length === 1 ? ' guess!' : ' guesses!')), true;
+      if (S.guesses[0].length >= TRIES) return endGame(1, 'Out of guesses — the code is revealed.'), true;
+      setResult(r.black + ' black · ' + r.white + ' white');
+      render(); return true;
+    }
+    var anyCracked = S.guesses[0].some(function (x) { return x.black === L().len; }) ||
+                     S.guesses[1].some(function (x) { return x.black === L().len; });
+    var equal = S.guesses[0].length === S.guesses[1].length;
+    if ((anyCracked && equal) || (S.guesses[0].length >= TRIES && S.guesses[1].length >= TRIES)) {
+      var w = duelWinner(S.guesses, L().len);
+      var why = w === 2 ? 'A draw — same number of guesses.'
+        : names()[w] + (mode === 'duo' || (mode === 'online' && w !== mySlot) || (mode === 'cpu' && w === 1) ? ' wins' : ' win') +
+          (S.guesses[w].some(function (x) { return x.black === L().len; })
+            ? ' in ' + S.guesses[w].length + ' guesses!' : ' on best feedback.');
+      endGame(w, why);
+      return true;
+    }
+    S.turn = 1 - p;
+    var note = r.black + ' black · ' + r.white + ' white';
+    if (cracked) note = names()[p] + ' cracked it! ' + names()[S.turn] + ' gets one last guess to tie.';
+    setResult(note);
+    render();
+    if (mode === 'online' && room.isHost) broadcast();
+    maybeCpu();
+    return true;
+  }
+  function endGame(winner, reason) {
+    S.over = true; S.winner = winner; S.reason = reason; S.phase = 'over';
+    if (!counted) {
+      counted = true;
+      if (mode === 'solo') {
+        var st = store('st-' + lv) || { w: 0, g: 0, best: 0 };
+        st.g++;
+        if (winner === 0) { st.w++; if (!st.best || S.guesses[0].length < st.best) st.best = S.guesses[0].length; }
+        store('st-' + lv, st);
+      } else if (mode === 'cpu') {
+        var du = store('duel-' + lv) || { w: 0, l: 0, d: 0 };
+        if (winner === 0) du.w++; else if (winner === 1) du.l++; else du.d++;
+        store('duel-' + lv, du);
+      }
+    }
+    var youWon = mode === 'duo' ? winner !== 2 : winner === (mode === 'online' ? mySlot : 0);
+    if (winner === 2) tone(440, 0.2, 'triangle', 0.08);
+    else if (youWon) sWin(); else sLose();
+    setResult(reason);
+    render();
+    if (mode === 'online' && room && room.isHost) broadcast();
+    after(1.1, gameOverPanel);
+  }
+  function resign() {
+    if (!playing || !S || S.over || panelOpen) return;
+    if (mode === 'solo') { endGame(1, 'You gave up — the code is revealed.'); return; }
+    var loser = mode === 'duo' ? S.turn : (mode === 'online' ? mySlot : 0);
+    if (mode === 'online' && !room.isHost) { sendToHost({ k: 'resign' }); return; }
+    endGame(1 - loser, names()[loser] + (loser === 0 && mode !== 'duo' ? ' resigned.' : ' resigned.'));
+  }
+  function maybeCpu() {
+    if (mode !== 'cpu' || !S || S.phase !== 'guess' || S.over || S.turn !== 1) return;
+    setResult('Computer is thinking…');
+    render();
+    after(0.85, function () {
+      if (mode !== 'cpu' || !S || S.over || S.turn !== 1 || S.phase !== 'guess') return;
+      var g = solverGuess(lv, S.guesses[1]);
+      applyGuess(1, g);
+    });
+  }
 
-  function demo(n) {
-    start();
-    const tries = [0, 4, 6, 2][n];
-    for (let k = 0; k < tries; k++) { cur = secret.map((c, i) => (Math.random() < 0.4 ? c : (c + 1 + i) % LEVELS[lv].cols)); if (!LEVELS[lv].rep) cur = [...new Set(cur)]; while (cur.length < secret.length) cur.push([...Array(LEVELS[lv].cols).keys()].find(c => !cur.includes(c))); const r = score(cur); if (r.black === secret.length) cur[0] = (cur[0] + 1) % 6; guesses.push({ g: cur.slice(), ...score(cur) }); }
-    cur = new Array(LEVELS[lv].len).fill(-1); if (n === 1) { cur[0] = 2; cur[1] = 0; }
-    flashRow = -1;
-    if (n === 2) { guesses.push({ g: secret.slice(), black: secret.length, white: 0 }); over = true; won = true; revealT = 2; }
+  /* ---------- online: host arbitrates ---------- */
+  function sendToHost(msg) {
+    if (!room.sendDirect(msg, { reliable: true })) room.send(msg.k, msg);
+  }
+  function snapshot() {
+    return {
+      seq: ++stateSeq, gameNo: gameNo, lv: lv, phase: S.phase, turn: S.turn, first: S.first,
+      guesses: S.guesses, codeSet: S.codeSet, over: S.over, winner: S.winner, reason: S.reason,
+      codes: S.over ? S.codes : null
+    };
+  }
+  function broadcast() { if (room) room.replaceState(snapshot()); }
+  function maybeStartOnlineGuess() {
+    if (S.phase === 'set' && S.codeSet[0] && S.codeSet[1]) {
+      S.phase = 'guess'; S.turn = S.first;
+      setResult(names()[S.turn] + (S.turn === mySlot ? ' guess first.' : ' guesses first.'));
+    }
+  }
+  function hostReceive(msg) {
+    if (!room || !room.isHost || !S) return;
+    if (msg.k === 'code') {
+      if (S.phase === 'set' && !S.codeSet[1] && validCode(msg.code, L())) {
+        S.codes[1] = msg.code.slice(); S.codeSet[1] = true;
+        maybeStartOnlineGuess(); broadcast(); render();
+      }
+    } else if (msg.k === 'guess') {
+      if (S.phase === 'guess' && S.turn === 1 && msg.n === S.guesses[1].length) applyGuess(1, msg.g);
+    } else if (msg.k === 'resign') {
+      if (!S.over) endGame(0, 'Your rival resigned.');
+    } else if (msg.k === 'again') { againPeer = true; checkRematch(); }
+  }
+  function guestReceive(msg) {
+    if (!room || room.isHost || !S) return;
+    if (msg.k === 'again') { againPeer = true; checkRematch(); }
+  }
+  function applySnapshot(snap) {
+    if (!snap || snap.seq <= appliedSeq) return;
+    if (room && room.isHost) { appliedSeq = snap.seq; return; }
+    appliedSeq = snap.seq;
+    var wasOver = S && S.over;
+    if (snap.gameNo !== gameNo) { gameNo = snap.gameNo; ownCode = null; againPeer = false; counted = false; }
+    lv = snap.lv;
+    var prevMine = S ? S.guesses[mySlot].length : 0;
+    var prevRival = S ? S.guesses[1 - mySlot].length : 0;
+    S.phase = snap.phase; S.turn = snap.turn; S.first = snap.first;
+    S.guesses = snap.guesses; S.codeSet = snap.codeSet;
+    S.over = snap.over; S.winner = snap.winner; S.reason = snap.reason || '';
+    S.codes = [null, null];
+    S.codes[mySlot] = ownCode;
+    if (snap.codes) S.codes = snap.codes;
+    if (S.guesses[mySlot].length > prevMine) S.cur = new Array(L().len).fill(-1);
+    if (S.guesses[1 - mySlot].length > prevRival) {
+      var last = S.guesses[1 - mySlot][S.guesses[1 - mySlot].length - 1];
+      sFeed(last.black, last.white);
+      setResult(last.black === L().len ? 'Rival cracked it! One last guess to tie.' : 'Rival guessed: ' + last.black + ' black · ' + last.white + ' white');
+    }
+    if (S.phase === 'guess' && S.turn === mySlot && !S.over && S.guesses[1 - mySlot].length === prevRival) setResult('Your guess.');
+    render();
+    if (snap.over && !wasOver) {
+      if (snap.winner === 2) tone(440, 0.2, 'triangle', 0.08);
+      else if (snap.winner === mySlot) sWin(); else sLose();
+      setResult(S.reason);
+      after(1.1, gameOverPanel);
+    }
+    if (!snap.over && panelOpen && againMe) { hidePanel(); render(); }
+    if (!snap.over) { againMe = false; againPeer = false; }
+  }
+  function requestRematch() {
+    againMe = true;
+    if (room) { if (!room.sendDirect({ k: 'again' }, { reliable: true })) room.send('again', { k: 'again' }); }
+    showPanel('Game over', 'Waiting for your rival', 'Waiting for your rival to accept the rematch…', 'Waiting…', function () {}, 'Leave match', openMenu, 'again-wait');
+    checkRematch();
+  }
+  function checkRematch() {
+    if (!room || !room.isHost || !againMe || !againPeer) return;
+    againMe = false; againPeer = false;
+    hidePanel();
+    gameNo++;
+    ownCode = null; counted = false;
+    startDuel(1 - S.first);            // first guesser swaps
+    setResult('Rematch — hide a new code.');
+    broadcast(); render();
+  }
+  function startOnline(r) {
+    room = r; mode = 'online'; mySlot = r.isHost ? 0 : 1;
+    playing = true; paused = false; againMe = false; againPeer = false;
+    stateSeq = 0; appliedSeq = 0; gameNo = 0; ownCode = null; waitingShown = false;
+    lastPeerSeen = performance.now(); lastPeerBeat = 0; beatTimer = 0;
+    startEl.classList.add('hidden');
+    stageEl.classList.remove('hidden'); hudEl.classList.remove('hidden');
+    hidePanel();
+    startDuel(0);                       // host guesses first in game one
+    setResult('Hide your code for your rival.');
+    render();
+    if (r.isHost) broadcast();
+    r.on('state', function (s) { lastPeerSeen = performance.now(); if (s) applySnapshot(s); });
+    r.on('event', function (e) {
+      if (e.mine) return;
+      lastPeerSeen = performance.now();
+      var msg = e.d || {}; msg.k = msg.k || e.type;
+      if (r.isHost) hostReceive(msg); else guestReceive(msg);
+    });
+    r.on('direct-message', function (msg) {
+      lastPeerSeen = performance.now();
+      if (r.isHost) hostReceive(msg); else guestReceive(msg);
+    });
+    r.on('players-data', function (all) {
+      Object.keys(all || {}).forEach(function (uid) {
+        if (uid !== r.uid && all[uid] && all[uid].t && all[uid].t !== lastPeerBeat) {
+          lastPeerBeat = all[uid].t; lastPeerSeen = performance.now();
+        }
+      });
+    });
+    r.on('player-left', function () { leftAlone('Your rival left the game.'); });
+    r.on('closed', function (ev) { if (ev && ev.reason !== 'left') leftAlone('The game was closed.'); });
+  }
+  function leftAlone(text) {
+    if (!playing || mode !== 'online') return;
+    showPanel('Online', text, text, 'Main menu', openMenu, 'Main menu', openMenu, 'left');
+  }
+  function leaveOnline() {
+    if (room) { var r = room; room = null; try { r.leave(); } catch (e) {} }
   }
 
-  function icon(c, S) {
-    A.fillTex(c, 'wood', { color: '#a36a3a', dark: '#6b3d1a', rings: 12, seed: 91 }, 0, 0, S, S);
-    const r = S * 0.08;
-    [[2, 0, 1, 3], [2, 4, 1, 5], [2, 5, 1, 0]].forEach((row, k) => row.forEach((col, i) => peg(c, S * 0.18 + i * r * 2.6, S * 0.25 + k * r * 3, r, col)));
-    for (let j = 0; j < 4; j++) { c.fillStyle = j < 3 ? '#16161a' : '#f6f3ea'; c.beginPath(); c.arc(S * 0.82 + (j % 2) * r * 0.9, S * 0.78 + Math.floor(j / 2) * r * 0.9, r * 0.32, 0, 7); c.fill(); }
+  /* ---------- rendering ---------- */
+  var startEl = document.getElementById('start');
+  var stageEl = document.getElementById('stage');
+  var hudEl = document.getElementById('hud');
+  var hudTurn = document.getElementById('hud-turn');
+  var hudCount = document.getElementById('hud-count');
+  var hudNote = document.getElementById('hud-note');
+  var resultEl = document.getElementById('result');
+  var boardsEl = document.getElementById('boards');
+  var paletteEl = document.getElementById('palette');
+  var overlayEl = document.getElementById('overlay');
+  var recordEl = document.getElementById('record');
+  var checkBtn = document.getElementById('btn-check');
+  var clearBtn = document.getElementById('btn-clear');
+  var resignBtn = document.getElementById('btn-resign');
+
+  function setResult(t) { resultEl.textContent = t; }
+  function pegHTML(c, cls, slotIdx) {
+    var sym = symbols ? SYM[c] : '';
+    var fg = (c === 2 || c === 6) ? '#3a2c00' : '#fff';
+    var label = NAMES[c] + ' ' + SYMNAMES[c];
+    if (slotIdx !== undefined) {
+      return '<button class="slot filled ' + (cls || '') + '" type="button" data-slot="' + slotIdx +
+        '" style="--c:' + PEG[c] + ';color:' + fg + '" aria-label="' + label + ', tap to remove">' + sym + '</button>';
+    }
+    return '<span class="slot filled ' + (cls || '') + '" style="--c:' + PEG[c] + ';color:' + fg +
+      '" role="img" aria-label="' + label + '">' + sym + '</span>';
+  }
+  function emptySlot(cls, slotIdx) {
+    if (slotIdx !== undefined) return '<button class="slot ' + (cls || '') + '" type="button" data-slot="' + slotIdx + '" aria-label="Empty hole"></button>';
+    return '<span class="slot ' + (cls || '') + '"></span>';
+  }
+  function boardHTML(title, guesses, secret, secretLabel, active, editable) {
+    var h = '<div class="board' + (mode === 'solo' ? ' solo' : '') + (active ? '' : ' mini') + '"><h2>' + title + '</h2>';
+    h += '<div class="row secret"><span class="num" aria-hidden="true">★</span><div class="slots" aria-label="' + secretLabel + '">';
+    for (var i = 0; i < L().len; i++) {
+      h += secret ? pegHTML(secret[i]) : '<span class="slot" aria-label="Hidden">?</span>';
+    }
+    h += '</div><div class="feed" aria-hidden="true"></div></div>';
+    for (var k = 0; k < TRIES; k++) {
+      var g = guesses[k];
+      var isCur = active && !g && k === guesses.length && S.phase === 'guess' && !S.over;
+      h += '<div class="row' + (isCur ? ' active' : '') + '"><span class="num">' + (k + 1) + '</span><div class="slots">';
+      for (var j = 0; j < L().len; j++) {
+        if (g) h += pegHTML(g.g[j]);
+        else if (isCur && editable) h += S.cur[j] >= 0 ? pegHTML(S.cur[j], '', j) : emptySlot('', j);
+        else if (isCur) h += S.cur[j] >= 0 ? pegHTML(S.cur[j]) : emptySlot();
+        else h += emptySlot();
+      }
+      h += '</div><div class="feed" aria-label="' + (g ? g.black + ' black, ' + g.white + ' white' : '') + '">';
+      for (var f = 0; f < L().len; f++) {
+        h += '<i class="' + (g && f < g.black ? 'black' : g && f < g.black + g.white ? 'white' : '') + '"></i>';
+      }
+      h += '</div></div>';
+    }
+    return h + '</div>';
+  }
+  function setCardHTML() {
+    var who, text;
+    if (mode === 'online') {
+      who = ownCode ? 'Code locked' : 'Hide your code';
+      text = ownCode
+        ? (S.codeSet[1 - mySlot] ? 'Both codes locked.' : 'Waiting for your rival to hide their code…')
+        : 'Pick ' + L().len + ' pegs. Your rival will guess this code — fewest guesses wins.';
+    } else if (mode === 'cpu') {
+      who = 'Hide your code';
+      text = 'Pick ' + L().len + ' pegs for the computer to guess. It has hidden one for you too.';
+    } else {
+      who = names()[S.setTurn] + ', hide your code';
+      text = 'Pick ' + L().len + ' pegs. ' + names()[1 - S.setTurn] + ', look away!';
+    }
+    var h = '<div class="board setcard"><h2>' + who + '</h2><div class="slots">';
+    for (var i = 0; i < L().len; i++) {
+      if (mode === 'online' && ownCode) h += pegHTML(ownCode[i]);
+      else h += S.cur[i] >= 0 ? pegHTML(S.cur[i], '', i) : emptySlot('', i);
+    }
+    return h + '</div><p>' + text + '</p></div>';
+  }
+  function render() {
+    if (!S) return;
+    var nm = names();
+    /* HUD */
+    var turnText, countText;
+    if (S.phase === 'set') {
+      turnText = mode === 'online' ? (ownCode ? 'Waiting for rival' : 'Hide your code')
+        : mode === 'cpu' ? 'Hide your code' : nm[S.setTurn] + ' hides a code';
+      countText = L().label + ' · ' + L().len + ' pegs · ' + L().cols + ' colours';
+    } else if (S.over) {
+      turnText = 'Game over';
+      countText = mode === 'solo' ? S.guesses[0].length + ' guesses'
+        : nm[0] + ' ' + S.guesses[0].length + ' · ' + nm[1] + ' ' + S.guesses[1].length + ' guesses';
+    } else {
+      turnText = mode === 'solo' ? 'Guess ' + (S.guesses[0].length + 1) + ' of ' + TRIES
+        : nm[S.turn] + (nm[S.turn] === 'You' ? ' guess' : ' guesses');
+      countText = mode === 'solo' ? L().label
+        : nm[0] + ' ' + S.guesses[0].length + '/' + TRIES + ' · ' + nm[1] + ' ' + S.guesses[1].length + '/' + TRIES;
+    }
+    hudTurn.textContent = turnText;
+    hudCount.textContent = countText;
+    var note = '';
+    if (mode === 'online' && S.phase === 'set' && S.codeSet[1 - mySlot] && !ownCode) note = 'Rival code locked';
+    hudNote.textContent = note;
+    hudNote.classList.toggle('hidden', !note);
+    /* boards */
+    var html = '';
+    if (S.phase === 'set') {
+      html = setCardHTML();
+    } else if (mode === 'solo') {
+      html = boardHTML('Secret code', S.guesses[0], S.over ? S.codes[1] : null, 'Secret code', true, canInput());
+    } else {
+      var mainP = mode === 'duo' ? S.turn : (mode === 'online' ? mySlot : 0);
+      if (S.over && mode === 'duo') mainP = 0;
+      var miniP = 1 - mainP;
+      var mainSecret = S.over ? S.codes[1 - mainP] : null;
+      var miniSecret = mode === 'duo' ? (S.over ? S.codes[1 - miniP] : null) : S.codes[1 - miniP];
+      html = boardHTML(nm[mainP] + ' guesses', S.guesses[mainP], mainSecret,
+              nm[1 - mainP] + ' code', true, canInput() && S.turn === mainP) +
+             boardHTML(nm[miniP] + ' guesses', S.guesses[miniP], miniSecret,
+              nm[1 - miniP] + ' code', false, false);
+    }
+    boardsEl.innerHTML = html;
+    /* palette + controls */
+    var pal = '';
+    for (var c = 0; c < L().cols; c++) {
+      var fg = (c === 2 || c === 6) ? '#3a2c00' : '#fff';
+      pal += '<button class="pal" type="button" data-col="' + c + '" style="--c:' + PEG[c] + ';color:' + fg +
+        '" aria-label="' + NAMES[c] + ' ' + SYMNAMES[c] + '"' + (canInput() ? '' : ' disabled') + '>' +
+        (symbols ? SYM[c] : '') + '</button>';
+    }
+    paletteEl.innerHTML = pal;
+    checkBtn.textContent = S.phase === 'set' ? 'Lock code' : 'Check';
+    checkBtn.disabled = !canInput() || S.cur.indexOf(-1) >= 0;
+    clearBtn.disabled = !canInput() || S.cur.every(function (v) { return v < 0; });
+    resignBtn.classList.toggle('hidden', S.phase !== 'guess' || S.over);
+    resignBtn.textContent = mode === 'solo' ? 'Give up' : 'Resign';
+    document.getElementById('hint').textContent = S.phase === 'set'
+      ? 'Tap colours or press 1–' + L().cols + '. Tap a peg to remove it.'
+      : '● black = right colour, right place · ○ white = right colour, wrong place';
   }
 
-  PP.run({
-    id: GAME_ID,
-    title: 'Code Breaker',
-    intro: 'Crack the secret colour code in ten guesses.\nA black peg means right colour in the right place; a white peg means right colour, wrong place.',
-    stats: () => { const st = store.get(`st-${lv}`, { w: 0, g: 0, best: 0 }); return [{ label: 'Wins', value: st.w, hi: true }, { label: 'Best', value: st.best || '–' }, { label: 'Games', value: st.g }]; },
-    choices: () => [{ label: 'Difficulty', style: 'cards', value: lv, options: LEVELS, onChange: i => { lv = i; store.set('lv', i); PP.showMain(); } }],
-    pauseText: () => `Guess ${guesses.length + 1} of ${TRIES}`,
-    init() { lv = store.get('lv', 1); },
-    start, update, draw, pointerDown, keyDown, demo, icon,
+  /* ---------- screens ---------- */
+  var primaryFn = null, secondaryFn = null;
+  function showPanel(eyebrow, title, text, primary, pf, secondary, sf, kind) {
+    document.getElementById('ov-title').textContent = eyebrow;
+    document.getElementById('ov-name').textContent = title;
+    document.getElementById('ov-text').textContent = text;
+    var p = document.getElementById('ov-primary'), s = document.getElementById('ov-secondary');
+    p.textContent = primary; s.textContent = secondary;
+    primaryFn = pf; secondaryFn = sf; panelKind = kind || '';
+    overlayEl.classList.remove('hidden'); panelOpen = true;
+    p.focus();
+  }
+  function hidePanel() { overlayEl.classList.add('hidden'); panelOpen = false; panelKind = ''; paused = false; if (playing && S) render(); }
+  document.getElementById('ov-primary').addEventListener('click', function (e) { e.currentTarget.blur(); sClick(); if (primaryFn) primaryFn(); });
+  document.getElementById('ov-secondary').addEventListener('click', function (e) { e.currentTarget.blur(); sClick(); if (secondaryFn) secondaryFn(); });
+
+  function gameOverPanel() {
+    if (!S || !S.over || panelOpen) return;
+    var nm = names(), title, text = S.reason;
+    if (mode === 'solo') {
+      title = S.winner === 0 ? 'Code cracked!' : 'Out of guesses';
+      var st = store('st-' + lv) || { w: 0, g: 0, best: 0 };
+      text += ' Best: ' + (st.best || '–') + ' · Wins: ' + st.w + '/' + st.g + ' (' + L().label + ').';
+    } else if (S.winner === 2) title = 'Draw';
+    else if (mode === 'duo') title = nm[S.winner] + ' wins!';
+    else title = S.winner === (mode === 'online' ? mySlot : 0) ? 'You win!' : (mode === 'cpu' ? 'Computer wins' : 'Rival wins');
+    if (mode !== 'solo') {
+      text += ' ' + nm[0] + ': ' + S.guesses[0].length + ' guesses · ' + nm[1] + ': ' + S.guesses[1].length + ' guesses. Codes are revealed on the boards.';
+    }
+    showPanel('Game over', title, text, 'Play again', function () {
+      hidePanel();
+      if (mode === 'online') requestRematch();
+      else if (mode === 'solo') { startSolo(); setResult('Crack the secret code in ten guesses.'); render(); }
+      else { startDuel(1 - S.first); setResult(mode === 'cpu' ? 'Hide a new code.' : 'Player 1, hide your code.'); render(); }
+    }, 'Main menu', openMenu, 'over');
+  }
+  function startLocal(m) {
+    leaveOnline();
+    mode = m; playing = true; paused = false; timers = [];
+    startEl.classList.add('hidden');
+    stageEl.classList.remove('hidden'); hudEl.classList.remove('hidden');
+    hidePanel();
+    if (m === 'solo') { startSolo(); setResult('Crack the secret code in ten guesses.'); }
+    else { startDuel(0); setResult(m === 'cpu' ? 'Hide your code for the computer.' : 'Player 1, hide your code.'); }
+    render();
+  }
+  function openMenu() {
+    leaveOnline();
+    playing = false; paused = false; timers = [];
+    hidePanel();
+    stageEl.classList.add('hidden'); hudEl.classList.add('hidden');
+    startEl.classList.remove('hidden');
+    updateRecord();
+  }
+  function updateRecord() {
+    var st = store('st-' + lv) || { w: 0, g: 0, best: 0 };
+    var du = store('duel-' + lv) || { w: 0, l: 0, d: 0 };
+    var parts = [];
+    if (st.g) parts.push('Solo (' + L().label + '): ' + st.w + '/' + st.g + ' cracked · best ' + (st.best || '–'));
+    if (du.w + du.l + du.d) parts.push('Duels vs Computer: ' + du.w + ' wins · ' + du.l + ' losses' + (du.d ? ' · ' + du.d + ' draws' : ''));
+    recordEl.textContent = parts.join('   ·   ');
+  }
+  function pauseGame() {
+    if (!playing || panelOpen || (S && S.over)) return;
+    if (mode === 'online') {
+      showPanel('Paused', 'Code Breaker', 'Online games keep going — your rival can still guess.', 'Resume', hidePanel, 'Leave game', openMenu, 'pause');
+    } else {
+      paused = true;
+      showPanel('Paused', 'Code Breaker', hudTurn.textContent + ' · ' + hudCount.textContent,
+        'Resume', hidePanel, 'Main menu', openMenu, 'pause');
+    }
+  }
+
+  /* ---------- input ---------- */
+  boardsEl.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-slot]');
+    if (b) removeSlot(+b.dataset.slot);
   });
+  paletteEl.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-col]');
+    if (b) addColor(+b.dataset.col);
+  });
+  checkBtn.addEventListener('click', function (e) { e.currentTarget.blur(); pressCheck(); });
+  clearBtn.addEventListener('click', function (e) {
+    e.currentTarget.blur();
+    if (canInput()) { S.cur.fill(-1); sClick(); render(); }
+  });
+  resignBtn.addEventListener('click', function (e) { e.currentTarget.blur(); resign(); });
+  var symBtn = document.getElementById('btn-symbols');
+  function syncSymbols() { symBtn.setAttribute('aria-pressed', String(symbols)); }
+  symBtn.addEventListener('click', function (e) {
+    e.currentTarget.blur();
+    symbols = !symbols; store('symbols', symbols); syncSymbols(); sClick(); render();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
+      if (panelOpen && panelKind === 'pause') { hidePanel(); e.preventDefault(); return; }
+      if (playing && !panelOpen) { pauseGame(); e.preventDefault(); }
+      return;
+    }
+    if (!playing || panelOpen) return;
+    if (/^[1-8]$/.test(e.key)) addColor(+e.key - 1);
+    else if (e.key === 'Backspace') {
+      e.preventDefault();
+      for (var i = S.cur.length - 1; i >= 0; i--) if (S.cur[i] >= 0) { removeSlot(i); break; }
+    }
+    else if (e.key === 'Enter') pressCheck();
+    else if (e.key.toLowerCase() === 'l') symBtn.click();
+  });
+  document.querySelectorAll('.seg-btn.lvl').forEach(function (b) {
+    var val = +b.dataset.level;
+    b.setAttribute('aria-pressed', String(val === lv));
+    b.classList.toggle('on', val === lv);
+    b.addEventListener('click', function () {
+      lv = val; store('lv', val); sClick(); updateRecord();
+      document.querySelectorAll('.seg-btn.lvl').forEach(function (x) {
+        x.classList.toggle('on', +x.dataset.level === val);
+        x.setAttribute('aria-pressed', String(+x.dataset.level === val));
+      });
+      b.blur();
+    });
+  });
+  document.getElementById('btn-cpu').addEventListener('click', function (e) { e.currentTarget.blur(); sClick(); startLocal('cpu'); });
+  document.getElementById('btn-solo').addEventListener('click', function (e) { e.currentTarget.blur(); sClick(); startLocal('solo'); });
+  document.getElementById('btn-duo').addEventListener('click', function (e) { e.currentTarget.blur(); sClick(); startLocal('duo'); });
+  document.getElementById('btn-online').addEventListener('click', function (e) {
+    e.currentTarget.blur(); sClick();
+    if (!window.PewPlayLobby) return;
+    window.PewPlayLobby.open({ game: GAME_ID, max: 2, title: 'Play online', gameTitle: 'Code Breaker', onReady: startOnline, onCancel: openMenu });
+  });
+  document.getElementById('btn-pause').addEventListener('click', function (e) { e.currentTarget.blur(); pauseGame(); });
+  var soundBtn = document.getElementById('btn-sound');
+  function syncSound() { soundBtn.setAttribute('aria-pressed', String(!muted)); soundBtn.setAttribute('aria-label', muted ? 'Sound off' : 'Sound on'); }
+  soundBtn.addEventListener('click', function (e) { e.currentTarget.blur(); muted = !muted; store('muted', muted); syncSound(); if (!muted) sClick(); });
+  syncSound(); syncSymbols(); updateRecord();
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      hiddenSince = performance.now();
+      if (playing && mode !== 'online' && !panelOpen && !(S && S.over)) pauseGame();
+    } else hiddenSince = 0;
+  });
+  window.addEventListener('pagehide', leaveOnline);
+
+  /* ---------- main loop (timers + online heartbeat) ---------- */
+  var last = performance.now();
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (playing && (!paused || mode === 'online')) {
+      for (var i = timers.length - 1; i >= 0; i--) {
+        timers[i].t -= dt;
+        if (timers[i].t <= 0) { var fn = timers[i].fn; timers.splice(i, 1); fn(); }
+      }
+    }
+    if (mode === 'online' && room && playing) {
+      beatTimer -= dt;
+      if (beatTimer <= 0) { beatTimer = 2; try { room.setMine({ t: Date.now() }); } catch (e) {} }
+      var silent = (now - lastPeerSeen) / 1000;
+      if (silent > 30 && S && !S.over) { leftAlone('Your rival lost the connection or closed the game.'); lastPeerSeen = now; }
+      else if (silent > 9 && !panelOpen && S && !S.over && !waitingShown) {
+        waitingShown = true;
+        showPanel('Online', 'Waiting…', 'Waiting for your rival…', 'Keep waiting', hidePanel, 'Leave game', openMenu, 'waiting');
+      }
+      if (silent <= 9) { waitingShown = false; if (panelOpen && panelKind === 'waiting') hidePanel(); }
+      if (hiddenSince && now - hiddenSince > 15000) openMenu();
+    }
+  }
+  S = newState(0);
+  requestAnimationFrame(frame);
 })();
