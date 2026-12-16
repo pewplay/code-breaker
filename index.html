@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#170f24">
+  <meta name="theme-color" content="#d8e2c8">
   <title>Code Breaker</title>
   <script src="ui/pewplay-theme.js"></script>
   <link rel="stylesheet" href="ui/pewplay-ui.css">
@@ -34,10 +34,16 @@
 
   <main id="app">
     <div id="hud" class="hidden" aria-live="polite">
-      <span id="hud-turn" class="chip turn"></span>
-      <span id="hud-count" class="chip"></span>
-      <span id="hud-note" class="chip hidden"></span>
+      <div id="hud-mode">
+        <div class="mode-name" id="hud-mode-name">vs Computer</div>
+        <div class="mode-sub" id="hud-mode-sub">Classic</div>
+      </div>
+      <div id="scoreboard">
+        <div id="hud-turn"></div>
+        <div id="hud-count"></div>
+      </div>
     </div>
+    <div id="ping" class="hidden"><span class="dot">●</span> <span id="ping-ms">– ms</span></div>
 
     <section id="stage" class="hidden" aria-label="Code Breaker board">
       <p id="result" aria-live="polite"></p>
@@ -53,7 +59,10 @@
     </section>
 
     <div class="topbar">
-      <button id="btn-pause" class="pp-iconbtn" type="button" aria-label="Pause">
+      <button id="btn-fullscreen" class="pp-iconbtn" type="button" aria-label="Enter fullscreen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="btn-pause" class="pp-iconbtn only-play" type="button" aria-label="Pause">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
       </button>
       <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
@@ -67,12 +76,12 @@
           <svg class="pp-icon" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-board"/></svg>
           <div>
             <h1 id="start-title" class="pp-start-title">Code Breaker</h1>
-            <p class="pp-start-lead">Hide a code for your rival, crack theirs first. ● black: right colour, right place. ○ white: right colour, wrong place.</p>
+            <p class="pp-start-lead">The wooden peg board on the felt table: hide a code for your rival, crack theirs first. ● black: right colour, right place. ○ white: right colour, wrong place. The red button top-right is fullscreen.</p>
           </div>
         </header>
         <div class="pp-modes">
           <article class="pp-mode">
-            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#3a2416"/><rect x="30" y="10" width="100" height="70" rx="10" fill="#a36a3a"/><g font-family="system-ui,sans-serif" font-size="12" font-weight="900" text-anchor="middle"><circle cx="55" cy="32" r="10" fill="#e8463c"/><text x="55" y="37" fill="#fff">●</text><circle cx="80" cy="32" r="10" fill="#2f7fe0"/><text x="80" y="37" fill="#fff">▲</text><circle cx="105" cy="32" r="10" fill="#f2c43a"/><text x="105" y="37" fill="#4a3200">◆</text><circle cx="55" cy="58" r="10" fill="#3cbf63"/><text x="55" y="63" fill="#fff">■</text><circle cx="80" cy="58" r="10" fill="#a65ee0"/><text x="80" y="63" fill="#fff">★</text></g><circle cx="105" cy="54" r="4.5" fill="#16161a"/><circle cx="116" cy="54" r="4.5" fill="#16161a"/><circle cx="105" cy="66" r="4.5" fill="#f6f3ea"/><rect x="8" y="8" width="34" height="16" rx="8" fill="#161622"/><text x="25" y="19.5" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" font-weight="800" fill="#fff">CPU</text></svg>
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#8fae74"/><rect x="30" y="10" width="100" height="70" rx="10" fill="#a36a3a"/><g font-family="system-ui,sans-serif" font-size="12" font-weight="900" text-anchor="middle"><circle cx="55" cy="32" r="10" fill="#e8463c"/><text x="55" y="37" fill="#fff">●</text><circle cx="80" cy="32" r="10" fill="#2f7fe0"/><text x="80" y="37" fill="#fff">▲</text><circle cx="105" cy="32" r="10" fill="#f2c43a"/><text x="105" y="37" fill="#4a3200">◆</text><circle cx="55" cy="58" r="10" fill="#3cbf63"/><text x="55" y="63" fill="#fff">■</text><circle cx="80" cy="58" r="10" fill="#a65ee0"/><text x="80" y="63" fill="#fff">★</text></g><circle cx="105" cy="54" r="4.5" fill="#16161a"/><circle cx="116" cy="54" r="4.5" fill="#16161a"/><circle cx="105" cy="66" r="4.5" fill="#f6f3ea"/><rect x="8" y="8" width="34" height="16" rx="8" fill="#161622"/><text x="25" y="19.5" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" font-weight="800" fill="#fff">CPU</text></svg>
             <h2 class="pp-mode-title">vs Computer</h2>
             <p class="pp-mode-text">Duel: you hide a code, the computer hides one too. Or practise solo against a hidden code.</p>
             <div class="pp-seg" role="group" aria-label="Difficulty">
@@ -84,15 +93,15 @@
             <button id="btn-solo" class="pp-btn" type="button">Solo practice</button>
           </article>
           <article class="pp-mode">
-            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#3a2416"/><rect x="18" y="14" width="56" height="62" rx="9" fill="#a36a3a"/><rect x="86" y="14" width="56" height="62" rx="9" fill="#a36a3a"/><g font-family="system-ui,sans-serif" font-size="11" font-weight="900" text-anchor="middle"><circle cx="36" cy="36" r="8" fill="#e8463c"/><text x="36" y="40" fill="#fff">●</text><circle cx="56" cy="36" r="8" fill="#2f7fe0"/><text x="56" y="40" fill="#fff">▲</text><circle cx="104" cy="36" r="8" fill="#f2c43a"/><text x="104" y="40" fill="#4a3200">◆</text><circle cx="124" cy="36" r="8" fill="#3cbf63"/><text x="124" y="40" fill="#fff">■</text><text x="46" y="64" fill="#ffe9c9" font-size="16">?</text><text x="114" y="64" fill="#ffe9c9" font-size="16">?</text></g><circle cx="24" cy="80" r="8" fill="#161622"/><text x="24" y="83.5" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" font-weight="800" fill="#fff">1</text><rect x="128" y="72" width="16" height="16" rx="4" fill="#161622"/><text x="136" y="83.5" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" font-weight="800" fill="#fff">2</text></svg>
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#8fae74"/><rect x="18" y="14" width="56" height="62" rx="9" fill="#a36a3a"/><rect x="86" y="14" width="56" height="62" rx="9" fill="#a36a3a"/><g font-family="system-ui,sans-serif" font-size="11" font-weight="900" text-anchor="middle"><circle cx="36" cy="36" r="8" fill="#e8463c"/><text x="36" y="40" fill="#fff">●</text><circle cx="56" cy="36" r="8" fill="#2f7fe0"/><text x="56" y="40" fill="#fff">▲</text><circle cx="104" cy="36" r="8" fill="#f2c43a"/><text x="104" y="40" fill="#4a3200">◆</text><circle cx="124" cy="36" r="8" fill="#3cbf63"/><text x="124" y="40" fill="#fff">■</text><text x="46" y="64" fill="#ffe9c9" font-size="16">?</text><text x="114" y="64" fill="#ffe9c9" font-size="16">?</text></g><circle cx="24" cy="80" r="8" fill="#161622"/><text x="24" y="83.5" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" font-weight="800" fill="#fff">1</text><rect x="128" y="72" width="16" height="16" rx="4" fill="#161622"/><text x="136" y="83.5" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" font-weight="800" fill="#fff">2</text></svg>
             <h2 class="pp-mode-title">2 players</h2>
             <p class="pp-mode-text">Each hides a code on this device, then you take turns guessing. Fewest guesses wins.</p>
             <button id="btn-duo" class="pp-btn primary" type="button">Play</button>
           </article>
           <article class="pp-mode">
-            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#3a2416"/><rect x="30" y="16" width="100" height="62" rx="10" fill="#a36a3a"/><g font-family="system-ui,sans-serif" font-size="12" font-weight="900" text-anchor="middle"><circle cx="55" cy="44" r="10" fill="#a65ee0"/><text x="55" y="49" fill="#fff">★</text><circle cx="80" cy="44" r="10" fill="#f08a2e"/><text x="80" y="49" fill="#fff">✚</text><circle cx="105" cy="44" r="10" fill="#3cbf63"/><text x="105" y="49" fill="#fff">■</text></g><path d="M64 14a22 22 0 0 1 32 0M70 20a13 13 0 0 1 20 0" fill="none" stroke="#a78bfa" stroke-width="3" stroke-linecap="round"/></svg>
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#8fae74"/><rect x="30" y="16" width="100" height="62" rx="10" fill="#a36a3a"/><g font-family="system-ui,sans-serif" font-size="12" font-weight="900" text-anchor="middle"><circle cx="55" cy="44" r="10" fill="#a65ee0"/><text x="55" y="49" fill="#fff">★</text><circle cx="80" cy="44" r="10" fill="#f08a2e"/><text x="80" y="49" fill="#fff">✚</text><circle cx="105" cy="44" r="10" fill="#3cbf63"/><text x="105" y="49" fill="#fff">■</text></g><path d="M64 14a22 22 0 0 1 32 0M70 20a13 13 0 0 1 20 0" fill="none" stroke="#e8a06a" stroke-width="3" stroke-linecap="round"/></svg>
             <h2 class="pp-mode-title">Online</h2>
-            <p class="pp-mode-text">Hide a code for a friend with a room code, or a quick match.</p>
+            <p class="pp-mode-text">Hide a code for a friend with a room code, or a quick match. Ping sits bottom-left.</p>
             <button id="btn-online" class="pp-btn primary" type="button">Play online</button>
           </article>
         </div>
