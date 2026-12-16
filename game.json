@@ -1,9 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
   "title": "Code Breaker",
-  "description": "Hide a colour code for your rival and crack theirs in fewer guesses, or deduce the hidden code solo in ten guesses. Free in your browser.",
-  "about": "Code Breaker is the classic game of deduction played with coloured pegs on a wooden board. In a duel, each side hides a secret code for the other: you guess, then your rival guesses, and whoever cracks the code in fewer guesses wins. Cracking it first gives your rival one last guess to tie, so every attempt counts.\n\nAfter each guess, small feedback pegs tell you how close you are. A black peg means one of your pegs is the right colour in the right place. A white peg means one of your pegs is the right colour but in the wrong place. The feedback never says which pegs it refers to, and that is where the logic comes in.\n\nEvery colour also carries its own symbol — circle, triangle, diamond, square, star, cross, moon and heart — so the game never depends on colour alone. Easy uses four pegs and six colours with no repeats, Classic allows repeats, and Hard raises the code to five pegs and eight colours. Play a duel against the computer, two players on one device, online against a friend, or practise solo against a hidden code in ten guesses.",
-  "howToPlay": "In a duel, first hide your code, then take turns guessing: tap colours to fill the row and press Check. Black pegs show right colours in the right place, white pegs show right colours in the wrong place. Fewest guesses wins; if nobody cracks it in ten, the best feedback wins. In Solo practice, find the hidden code within ten guesses.",
+  "description": "Hide a colour code for your rival on the wooden peg board and crack theirs in fewer guesses, or deduce the hidden code solo in ten guesses. Free in your browser.",
+  "about": "Code Breaker is the classic game of deduction played with coloured pegs on a wooden board on a green felt table. In a duel, each side hides a secret code for the other: you guess, then your rival guesses, and whoever cracks the code in fewer guesses wins. Cracking it first gives your rival one last guess to tie, so every attempt counts.\n\nAfter each guess, small feedback pegs tell you how close you are. A black peg means one of your pegs is the right colour in the right place. A white peg means one of your pegs is the right colour but in the wrong place. The feedback never says which pegs it refers to, and that is where the logic comes in.\n\nEvery colour also carries its own symbol — circle, triangle, diamond, square, star, cross, moon and heart — so the game never depends on colour alone. Easy uses four pegs and six colours with no repeats, Classic allows repeats, and Hard raises the code to five pegs and eight colours. Play a duel against the computer, two players on one device, online against a friend, or practise solo against a hidden code in ten guesses.\n\nTap the pegs in the wooden tray to build each guess — there are no extra touch buttons. The turn and guess count sit big at the top, the red top-right button switches to fullscreen where supported, and online games show a small ping readout in the bottom-left corner.",
+  "howToPlay": "In a duel, first hide your code, then take turns guessing: tap colours in the peg tray to fill the row and press Check. Black pegs show right colours in the right place, white pegs show right colours in the wrong place. Fewest guesses wins; if nobody cracks it in ten, the best feedback wins. In Solo practice, find the hidden code within ten guesses. The red top-right button is fullscreen; online, a small ping readout sits bottom-left.",
   "controls": [
     {
       "input": "Tap a colour / 1 – 8",
@@ -24,6 +24,10 @@
     {
       "input": "Esc / P",
       "action": "Pause"
+    },
+    {
+      "input": "Red button (top-right)",
+      "action": "Enter or exit fullscreen"
     }
   ],
   "tips": [
@@ -52,7 +56,7 @@
     },
     {
       "question": "Can I play online with a friend?",
-      "answer": "Yes. Choose Online, share the room code, and each of you hides a code for the other."
+      "answer": "Yes. Choose Online, share the room code, and each of you hides a code for the other. A small ping readout in the bottom-left corner shows the connection while you play."
     }
   ],
   "category": "Puzzle",

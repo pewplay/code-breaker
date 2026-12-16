@@ -172,7 +172,7 @@
   var S = null;
   var room = null, mySlot = 0, ownCode = null, stateSeq = 0, appliedSeq = 0, gameNo = 0;
   var againMe = false, againPeer = false;
-  var lastPeerSeen = 0, lastPeerBeat = 0, beatTimer = 0, waitingShown = false, hiddenSince = 0;
+  var lastPeerSeen = 0, lastPeerBeat = 0, beatTimer = 0, pingTimer = 0, waitingShown = false, hiddenSince = 0;
   var counted = false;
 
   function after(sec, fn) { timers.push({ t: sec, fn: fn }); }
@@ -475,6 +475,8 @@
     lastPeerSeen = performance.now(); lastPeerBeat = 0; beatTimer = 0;
     startEl.classList.add('hidden');
     stageEl.classList.remove('hidden'); hudEl.classList.remove('hidden');
+    document.body.classList.add('playing');
+    pingEl.classList.remove('hidden'); pingMs.textContent = '– ms'; pingEl.className = '';
     hidePanel();
     startDuel(0);                       // host guesses first in game one
     setResult('Hide your code for your rival.');
@@ -515,7 +517,10 @@
   var hudEl = document.getElementById('hud');
   var hudTurn = document.getElementById('hud-turn');
   var hudCount = document.getElementById('hud-count');
-  var hudNote = document.getElementById('hud-note');
+  var hudModeName = document.getElementById('hud-mode-name');
+  var hudModeSub = document.getElementById('hud-mode-sub');
+  var pingEl = document.getElementById('ping');
+  var pingMs = document.getElementById('ping-ms');
   var resultEl = document.getElementById('result');
   var boardsEl = document.getElementById('boards');
   var paletteEl = document.getElementById('palette');
@@ -595,7 +600,7 @@
     if (S.phase === 'set') {
       turnText = mode === 'online' ? (ownCode ? 'Waiting for rival' : 'Hide your code')
         : mode === 'cpu' ? 'Hide your code' : nm[S.setTurn] + ' hides a code';
-      countText = L().label + ' · ' + L().len + ' pegs · ' + L().cols + ' colours';
+      countText = 'Fewest guesses wins · ' + TRIES + ' max';
     } else if (S.over) {
       turnText = 'Game over';
       countText = mode === 'solo' ? S.guesses[0].length + ' guesses'
@@ -603,15 +608,17 @@
     } else {
       turnText = mode === 'solo' ? 'Guess ' + (S.guesses[0].length + 1) + ' of ' + TRIES
         : nm[S.turn] + (nm[S.turn] === 'You' ? ' guess' : ' guesses');
-      countText = mode === 'solo' ? L().label
+      countText = mode === 'solo' ? 'Crack it in ten guesses'
         : nm[0] + ' ' + S.guesses[0].length + '/' + TRIES + ' · ' + nm[1] + ' ' + S.guesses[1].length + '/' + TRIES;
     }
     hudTurn.textContent = turnText;
     hudCount.textContent = countText;
     var note = '';
     if (mode === 'online' && S.phase === 'set' && S.codeSet[1 - mySlot] && !ownCode) note = 'Rival code locked';
-    hudNote.textContent = note;
-    hudNote.classList.toggle('hidden', !note);
+    hudModeName.textContent = mode === 'solo' ? 'Solo practice'
+      : mode === 'cpu' ? 'vs Computer' : mode === 'duo' ? '2 players' : 'Online';
+    hudModeSub.textContent = L().label + ' · ' + L().len + ' pegs · ' + L().cols + ' colours' +
+      (note ? ' · ' + note : '');
     /* boards */
     var html = '';
     if (S.phase === 'set') {
@@ -690,6 +697,8 @@
     mode = m; playing = true; paused = false; timers = [];
     startEl.classList.add('hidden');
     stageEl.classList.remove('hidden'); hudEl.classList.remove('hidden');
+    document.body.classList.add('playing');
+    pingEl.classList.add('hidden');
     hidePanel();
     if (m === 'solo') { startSolo(); setResult('Crack the secret code in ten guesses.'); }
     else { startDuel(0); setResult(m === 'cpu' ? 'Hide your code for the computer.' : 'Player 1, hide your code.'); }
@@ -700,6 +709,8 @@
     playing = false; paused = false; timers = [];
     hidePanel();
     stageEl.classList.add('hidden'); hudEl.classList.add('hidden');
+    document.body.classList.remove('playing');
+    pingEl.classList.add('hidden');
     startEl.classList.remove('hidden');
     updateRecord();
   }
@@ -745,6 +756,7 @@
   });
   document.addEventListener('keydown', function (e) {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (e.key === 'Escape' && fsElement()) return; // Esc exits fullscreen, no pause
     if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
       if (panelOpen && panelKind === 'pause') { hidePanel(); e.preventDefault(); return; }
       if (playing && !panelOpen) { pauseGame(); e.preventDefault(); }
@@ -784,6 +796,33 @@
   var soundBtn = document.getElementById('btn-sound');
   function syncSound() { soundBtn.setAttribute('aria-pressed', String(!muted)); soundBtn.setAttribute('aria-label', muted ? 'Sound off' : 'Sound on'); }
   soundBtn.addEventListener('click', function (e) { e.currentTarget.blur(); muted = !muted; store('muted', muted); syncSound(); if (!muted) sClick(); });
+  /* fullscreen: red button inside the game, also in the menu.
+     iPhone Safari has no element fullscreen: button hidden.
+     If the request is refused (iframe without allowfullscreen) it hides. */
+  var btnFs = document.getElementById('btn-fullscreen');
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsSupported() {
+    var el = document.documentElement;
+    return !!((document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+              (el.requestFullscreen || el.webkitRequestFullscreen));
+  }
+  function syncFs() { btnFs.setAttribute('aria-label', fsElement() ? 'Exit fullscreen' : 'Enter fullscreen'); }
+  if (!fsSupported()) btnFs.classList.add('hidden');
+  document.addEventListener('fullscreenchange', syncFs);
+  document.addEventListener('webkitfullscreenchange', syncFs);
+  btnFs.addEventListener('click', function () {
+    btnFs.blur(); sClick();
+    try {
+      var pr;
+      if (fsElement()) pr = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen();
+      else {
+        var el = document.documentElement;
+        pr = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen();
+      }
+      if (pr && pr.catch) pr.catch(function () { btnFs.classList.add('hidden'); });
+    } catch (err) { btnFs.classList.add('hidden'); }
+  });
+
   syncSound(); syncSymbols(); updateRecord();
 
   document.addEventListener('visibilitychange', function () {
@@ -808,6 +847,17 @@
     if (mode === 'online' && room && playing) {
       beatTimer -= dt;
       if (beatTimer <= 0) { beatTimer = 2; try { room.setMine({ t: Date.now() }); } catch (e) {} }
+      pingTimer -= dt;
+      if (pingTimer <= 0) {
+        pingTimer = 2;
+        if (room.netStats) room.netStats().then(function (st) {
+          if (mode !== 'online' || !room) return;
+          if (st && st.rtt != null) {
+            pingMs.textContent = st.rtt + ' ms';
+            pingEl.className = st.rtt <= 100 ? '' : st.rtt <= 200 ? 'warn' : 'bad';
+          } else { pingMs.textContent = 'relay'; pingEl.className = ''; }
+        }).catch(function () {});
+      }
       var silent = (now - lastPeerSeen) / 1000;
       if (silent > 30 && S && !S.over) { leftAlone('Your rival lost the connection or closed the game.'); lastPeerSeen = now; }
       else if (silent > 9 && !panelOpen && S && !S.over && !waitingShown) {
